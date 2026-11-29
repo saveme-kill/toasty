@@ -1443,6 +1443,39 @@ pub fn derive_embed(input: TokenStream) -> TokenStream {
     }
 }
 
+/// Converts a unit enum or a reference to it into a `toasty::stmt::Value`.
+///
+/// The conversion uses the same string labels or integer discriminants as
+/// `#[derive(Embed)]`, including any `#[column]` overrides. Derive both to
+/// use a model field's enum as a raw SQL bind parameter.
+///
+/// ```
+/// #[derive(toasty::Embed, toasty::IntoValue)]
+/// #[column(rename_all = "kebab-case")]
+/// enum Status {
+///     InProgress,
+///     Done,
+/// }
+///
+/// let status = Status::InProgress;
+/// assert_eq!(toasty::stmt::Value::from(&status), "in-progress");
+/// let query = toasty::sql::query("SELECT id FROM tasks WHERE status = ?1").bind(status);
+/// ```
+///
+/// ```compile_fail
+/// #[derive(toasty::IntoValue)]
+/// enum Status {
+///     Failed { message: String },
+/// }
+/// ```
+#[proc_macro_derive(IntoValue, attributes(column))]
+pub fn derive_into_value(input: TokenStream) -> TokenStream {
+    match model::generate_into_value(input.into()) {
+        Ok(output) => output.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
 /// Builds a query using the Toasty query language. The macro expands into
 /// the equivalent method-chain calls on the query builder API. It does
 /// not execute the query — chain `.exec(&mut db).await?` on the result to run

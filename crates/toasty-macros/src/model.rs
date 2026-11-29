@@ -18,3 +18,17 @@ pub(crate) fn generate_embed(input: TokenStream) -> syn::Result<TokenStream> {
     let model = schema::Model::from_enum_ast(&item)?;
     Ok(expand::embedded_enum(&model))
 }
+
+pub(crate) fn generate_into_value(input: TokenStream) -> syn::Result<TokenStream> {
+    let item: syn::ItemEnum = syn::parse2(input)?;
+    for variant in &item.variants {
+        if !matches!(variant.fields, syn::Fields::Unit) {
+            return Err(syn::Error::new_spanned(
+                &variant.fields,
+                "IntoValue requires unit variants",
+            ));
+        }
+    }
+    let model = schema::Model::from_enum_ast(&item)?;
+    Ok(expand::enum_into_value(&model))
+}

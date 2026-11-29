@@ -8,6 +8,18 @@ pub(crate) enum VariantValue {
 }
 
 impl VariantValue {
+    pub(crate) fn expand_with(
+        &self,
+        toasty: &proc_macro2::TokenStream,
+    ) -> proc_macro2::TokenStream {
+        match self {
+            Self::Integer(n) => quote! { #toasty::core::stmt::Value::I64(#n) },
+            Self::String(s) => quote! {
+                #toasty::core::stmt::Value::String(::core::convert::From::from(#s))
+            },
+        }
+    }
+
     pub(crate) fn is_integer(&self) -> bool {
         matches!(self, Self::Integer(_))
     }

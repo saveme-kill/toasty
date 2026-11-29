@@ -388,6 +388,32 @@ pub(super) fn embedded_enum(model: &Model) -> TokenStream {
     })
 }
 
+pub(super) fn enum_into_value(model: &Model) -> TokenStream {
+    let toasty = quote!(toasty::codegen_support);
+    let value = quote!(toasty::stmt::Value);
+    let ident = &model.ident;
+    let variants = &model.kind.as_embedded_enum_unwrap().variants;
+    let arms = variants.iter().map(|variant| {
+        let name = &variant.ident;
+        let discriminant = variant.attrs.discriminant.expand_with(&toasty);
+        quote! { #ident::#name => #discriminant }
+    });
+
+    quote! {
+        impl ::core::convert::From<&#ident> for #value {
+            fn from(value: &#ident) -> Self {
+                match *value { #( #arms, )* }
+            }
+        }
+
+        impl ::core::convert::From<#ident> for #value {
+            fn from(value: #ident) -> Self {
+                <Self as ::core::convert::From<&#ident>>::from(&value)
+            }
+        }
+    }
+}
+
 // === Shared token-generation helpers ===
 
 impl Expand<'_> {

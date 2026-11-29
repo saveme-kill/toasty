@@ -45,6 +45,105 @@ pub async fn statement_and_query_on_db(t: &mut Test) -> Result<()> {
 }
 
 #[driver_test(requires(sql))]
+pub async fn bind_embedded_unit_enums(t: &mut Test) -> Result<()> {
+    #[derive(Debug, PartialEq, toasty::Embed, toasty::IntoValue)]
+    enum Status {
+        InProgress,
+        #[column(variant = "complete")]
+        Done,
+    }
+
+    #[derive(Debug, PartialEq, toasty::Embed, toasty::IntoValue)]
+    enum Priority {
+        #[column(variant = 10)]
+        Normal,
+        #[column(variant = 50)]
+        High,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Task {
+        #[key]
+        #[auto]
+        id: u64,
+        status: Status,
+        priority: Priority,
+    }
+
+    let mut db = t.setup_db(models!(Task)).await;
+    let table = table_name(&db, "tasks");
+    let status_type = column_storage_ty(&db, "tasks", "status");
+    let task = toasty::create!(Task {
+        status: Status::InProgress,
+        priority: Priority::Normal,
+    })
+    .exec(&mut db)
+    .await?;
+
+    let query = toasty::sql::query(format!(
+        "SELECT status, priority FROM {table} WHERE status = {} AND priority = {}",
+        placeholder(&db, 1),
+        placeholder(&db, 2),
+    ));
+    let query = if is_postgresql(&db) {
+        query.bind_typed(Status::InProgress, status_type.clone())
+    } else {
+        query.bind(Status::InProgress)
+    };
+    let rows = query
+        .bind(&task.priority)
+        .column_types([stmt::Type::String, stmt::Type::I64])
+        .exec(&mut db)
+        .await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        fields(&rows[0]),
+        &[Value::from("in_progress"), Value::I64(10)]
+    );
+
+    let count = toasty::sql::statement(format!(
+        "UPDATE {table} SET status = {}, priority = {} WHERE id = {}",
+        placeholder(&db, 1),
+        placeholder(&db, 2),
+        placeholder(&db, 3),
+    ))
+    .bind_typed(&Status::Done, status_type)
+    .bind(Priority::High)
+    .bind(task.id)
+    .exec(&mut db)
+    .await?;
+    assert_eq!(count, 1);
+    let updated = Task::get_by_id(&mut db, &task.id).await?;
+    assert_eq!(updated.status, Status::Done);
+    assert_eq!(updated.priority, Priority::High);
+
+    Ok(())
+}
+
+#[driver_test(requires(sql))]
+pub async fn bind_uses_manual_enum_conversion(t: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Embed)]
+    enum Status {
+        Done,
+    }
+
+    impl From<Status> for Value {
+        fn from(_: Status) -> Self {
+            Value::I64(42)
+        }
+    }
+
+    let mut db = t.setup_db(toasty::ModelSet::new()).await;
+    let rows = toasty::sql::query(format!("SELECT {}", placeholder(&db, 1)))
+        .bind(Status::Done)
+        .column_types([stmt::Type::I64])
+        .exec(&mut db)
+        .await?;
+    assert_eq!(fields(&rows[0]), &[Value::I64(42)]);
+    Ok(())
+}
+
+#[driver_test(requires(sql))]
 pub async fn query_on_connection(t: &mut Test) -> Result<()> {
     #[derive(Debug, toasty::Model)]
     struct User {

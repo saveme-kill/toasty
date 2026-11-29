@@ -542,8 +542,7 @@ impl Expand<'_> {
                 let field_range = quote! { #field_start..#field_end };
                 field_start = field_end;
                 let variant_name = schema::expand_name(toasty, &variant.name);
-                let discriminant_expr =
-                    self.expand_discriminant_schema(&variant.attrs.discriminant);
+                let discriminant_expr = variant.attrs.discriminant.expand_with(toasty);
                 quote! {
                     #toasty::core::schema::app::EnumVariant {
                         name: #variant_name,
@@ -555,30 +554,10 @@ impl Expand<'_> {
             .collect()
     }
 
-    /// Expands a `VariantValue` to a `Value` token for use in schema registration.
-    fn expand_discriminant_schema(&self, value: &VariantValue) -> TokenStream {
-        let toasty = &self.toasty;
-        match value {
-            VariantValue::Integer(n) => {
-                quote! { #toasty::core::stmt::Value::I64(#n) }
-            }
-            VariantValue::String(s) => {
-                quote! { #toasty::core::stmt::Value::String(#s.to_string()) }
-            }
-        }
-    }
-
-    /// Expands a discriminant value to a `Value::I64(n)` or `Value::String(s.into())` expression.
     fn expand_discriminant_value_expr(&self, value: &VariantValue) -> TokenStream {
         let toasty = &self.toasty;
-        match value {
-            VariantValue::Integer(n) => {
-                quote! { #toasty::core::stmt::Expr::Value(#toasty::core::stmt::Value::I64(#n)) }
-            }
-            VariantValue::String(s) => {
-                quote! { #toasty::core::stmt::Expr::Value(#toasty::core::stmt::Value::String(#s.into())) }
-            }
-        }
+        let value = value.expand_with(toasty);
+        quote! { #toasty::core::stmt::Expr::Value(#value) }
     }
 
     /// Generates the flat list of `Field` schema tokens for all variant fields,
